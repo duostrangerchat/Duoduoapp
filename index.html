@@ -6,7 +6,7 @@
 <meta name="description" content="Meet someone new in seconds. Anonymous 1-on-1 chat with a stranger from anywhere in the world.">
 <meta property="og:type" content="website"><meta property="og:title" content="duostranger – two strangers, one chat">
 <meta property="og:description" content="Spin the globe, land on a stranger, say hi. No sign-up.">
-<meta property="og:image" content="https://YOUR-DOMAIN/og.png"><meta property="og:url" content="https://YOUR-DOMAIN/">
+<meta property="og:image" content="https://duostrangerapp.duostrangerchat.workers.dev/og.png"><meta property="og:url" content="https://duostrangerapp.duostrangerchat.workers.dev/">
 <meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#6C4DFF">
 <link rel="manifest" href="/manifest.json"><link rel="apple-touch-icon" href="/icon-180.png"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%236C4DFF'/%3E%3Ccircle cx='24' cy='32' r='11' fill='%23fff'/%3E%3Ccircle cx='42' cy='32' r='11' fill='%23C8FF4D'/%3E%3C/svg%3E">
 <meta name="claude:search" content="An anonymous random chat app. Pick an avatar and interests, watch a dotted globe spin and drop a pin on a country, then chat with a stranger and skip to the next one. Playful violet and lime design in the spirit of Omegle-style stranger chat and the Ablo app. Matches here are simulated.">
@@ -82,7 +82,8 @@ h1 span{background:var(--lime);color:#1A1033;padding:0 10px;border-radius:14px;d
 #ts{margin-top:10px}
 .go{margin-top:14px}
 .go:disabled{opacity:.45;box-shadow:2px 2px 0 var(--line);cursor:not-allowed}
-#home{overflow-y:auto}
+#home{overflow-y:auto;padding-bottom:32px}
+#home>*{flex-shrink:0}
 #rep{margin-left:auto}#leave{margin-left:0!important}
 .dlg{position:fixed;inset:0;background:rgba(21,14,46,.6);display:flex;align-items:flex-end;justify-content:center;z-index:9;padding:16px}
 .dlg[hidden]{display:none}
@@ -104,7 +105,7 @@ h1 span{background:var(--lime);color:#1A1033;padding:0 10px;border-radius:14px;d
   <div class="lbl">What are you into?</div>
   <div class="chips" id="chips"></div>
   <label class="ck"><input type="checkbox" id="age"><span>I’m 18 or older and I agree to the <a href="/terms.html" target="_blank">Terms</a> and <a href="/privacy.html" target="_blank">Privacy Policy</a>.</span></label>
-  <label class="ck"><input type="checkbox" id="vo"><span>Allow voice notes (off by default). Your voice can reveal who you are and the other person could record it. Works only if you both turn it on.</span></label>
+  <label class="ck"><input type="checkbox" id="vo"><span><b>Allow voice notes</b> (both people must allow)</span></label>
   <div id="ts"></div>
   <button class="go" id="start" disabled>Find a stranger</button>
   <p class="fine" id="fine">Be kind. Never share personal details or send money.</p>
@@ -264,7 +265,13 @@ let mr=null,chunks=[],rtimer=null,rstart=0,rmime="",sendIt=false,pendV=null;
 function fmtT(s){s=Math.round(s);return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")}
 function micUI(){$("#mic").hidden=!VO||bot||over||!window.MediaRecorder||!navigator.mediaDevices}
 $("#vo").checked=VO;
-$("#vo").onchange=()=>{VO=$("#vo").checked;try{localStorage.setItem("ds_vo",VO?"1":"0")}catch{}if(ws&&ws.readyState===1)tx({t:"vo",v:VO})};
+$("#vo").onchange=async()=>{
+ if($("#vo").checked){
+  try{const st=await navigator.mediaDevices.getUserMedia({audio:true});st.getTracks().forEach(t=>t.stop());VO=true;$("#fine").textContent="Be kind. Never share personal details or send money."}
+  catch{VO=false;$("#vo").checked=false;$("#fine").textContent="Microphone is blocked. Allow it in your browser settings to use voice notes."}
+ }else VO=false;
+ try{localStorage.setItem("ds_vo",VO?"1":"0")}catch{}
+ if(ws&&ws.readyState===1)tx({t:"vo",v:VO});micUI()};
 function addVoice(blob,secs,who){
  const url=URL.createObjectURL(blob),d=document.createElement("div");d.className="b "+who+" vn";
  const ic=document.createElement("span");ic.textContent="▶";const lb=document.createElement("span");lb.textContent="Voice note · "+fmtT(secs);
