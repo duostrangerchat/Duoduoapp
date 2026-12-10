@@ -8,7 +8,7 @@
 <meta property="og:description" content="Spin the globe, land on a stranger, say hi. No sign-up.">
 <meta property="og:image" content="https://YOUR-DOMAIN/og.png"><meta property="og:url" content="https://YOUR-DOMAIN/">
 <meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#6C4DFF">
-<link rel="manifest" href="/manifest.json"><link rel="apple-touch-icon" href="/icons/icon-180.png"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%236C4DFF'/%3E%3Ccircle cx='24' cy='32' r='11' fill='%23fff'/%3E%3Ccircle cx='42' cy='32' r='11' fill='%23C8FF4D'/%3E%3C/svg%3E">
+<link rel="manifest" href="/manifest.json"><link rel="apple-touch-icon" href="/icon-180.png"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%236C4DFF'/%3E%3Ccircle cx='24' cy='32' r='11' fill='%23fff'/%3E%3Ccircle cx='42' cy='32' r='11' fill='%23C8FF4D'/%3E%3C/svg%3E">
 <meta name="claude:search" content="An anonymous random chat app. Pick an avatar and interests, watch a dotted globe spin and drop a pin on a country, then chat with a stranger and skip to the next one. Playful violet and lime design in the spirit of Omegle-style stranger chat and the Ablo app. Matches here are simulated.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&display=swap">
@@ -160,6 +160,8 @@ function place(c){let n="Somewhere";try{if(c!=="XX")n=new Intl.DisplayNames(["en
 const WS_URL="";
 // Cloudflare Turnstile SITE key (public). Empty = human check off. See README.
 const TS_KEY="";
+let SID;try{SID=sessionStorage.getItem("ds_sid");if(!SID){SID=[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,"0")).join("");sessionStorage.setItem("ds_sid",SID)}}catch{SID=(Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2)+"0000000000000000").slice(0,24)}
+let tries=0,resumed=true;
 let tok=null,tw=null;
 function upd(){$("#start").disabled=!($("#age").checked&&(!TS_KEY||tok))}
 function needVerify(){tok=null;try{if(tw!==null)turnstile.reset(tw)}catch{}upd();home();$("#fine").textContent="Please complete the human check, then try again."}
@@ -186,10 +188,15 @@ function runMatch(){show("match");TG=null;$("#mt").textContent="Finding a strang
 function conn(cb){
  if(ws&&ws.readyState===1)return cb();
  if(ws&&ws.readyState===0)return ws.addEventListener("open",cb,{once:true});
- ws=new WebSocket(WS_URL||((location.protocol==="https:"?"wss://":"ws://")+location.host+"/ws"));
- ws.onopen=cb;
- ws.onmessage=e=>{if(e.data==="pong")return;try{on(JSON.parse(e.data))}catch{}};
- ws.onclose=()=>{ws=null;if(!bot&&!over&&$("#chat").classList.contains("on"))end("Connection lost.")}}
+ const w=new WebSocket((WS_URL||((location.protocol==="https:"?"wss://":"ws://")+location.host+"/ws"))+"?sid="+SID);ws=w;
+ w.onopen=cb;
+ w.onmessage=e=>{if(e.data==="pong")return;try{on(JSON.parse(e.data))}catch{}};
+ w.onclose=()=>{if(ws!==w)return;ws=null;if(!bot&&!over&&$("#chat").classList.contains("on")){if(!tries)sys("Connection lost. Reconnecting…");retry()}}}
+function retry(){
+ if(over||bot||!$("#chat").classList.contains("on"))return;
+ if(++tries>10){end("Connection lost.");return}
+ setTimeout(()=>{if(ws||over)return;conn(()=>{resumed=false;setTimeout(()=>{if(!resumed&&!over&&$("#chat").classList.contains("on"))end("Connection lost. This chat has ended.")},2500)})},Math.min(1000*tries,5000))}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&!ws&&!over&&!bot&&$("#chat").classList.contains("on")){tries=0;retry()}});
 function tx(o){if(ws&&ws.readyState===1)ws.send(JSON.stringify(o))}
 function on(m){
  if(m.t==="online")$("#online").textContent=m.n.toLocaleString();
@@ -197,6 +204,14 @@ function on(m){
  else if(m.t==="msg"){typing(false);add(m.m,"th")}
  else if(m.t==="typing"){typing(true);clearTimeout(tpT);tpT=setTimeout(()=>typing(false),2500)}
  else if(m.t==="left")end("Stranger left the chat.");
+ else if(m.t==="resume"){resumed=true;tries=0;bot=false;over=false;clearTimeout(waitT);clearTimeout(timer);cancelAnimationFrame(raf);TG=place(m.c||"XX");
+  $("#log").innerHTML="";(m.h||[]).forEach(x=>add(x.m,x.f==="me"?"me":"th"));
+  $("#sav").textContent=["🧑🏾","👩🏽","🧑🏻","👧🏿","🧔🏼","👩🏻"][((m.c||"X").charCodeAt(0))%6];
+  $("#loc").textContent=TG[1]+" "+TG[0];$("#rep").hidden=false;$("#skip").textContent="Skip";show("chat");
+  $("#msg").disabled=false;$("#send").disabled=!$("#msg").value.trim();
+  if(m.e)end("Stranger left the chat.");else sys("Reconnected")}
+ else if(m.t==="away")sys("Stranger lost connection. Waiting for them to come back…");
+ else if(m.t==="back")sys("Stranger is back.");
  else if(m.t==="verify")needVerify();
  else if(m.t==="banned")banned()}
 function begin(T){count=0;over=false;$("#log").innerHTML="";$("#sav").textContent=bot?"🤖":["🧑🏾","👩🏽","🧑🏻","👧🏿","🧔🏼","👩🏻"][Math.floor(Math.random()*6)];

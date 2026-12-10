@@ -1,6 +1,8 @@
-// duostranger backend: one Durable Object pairs strangers and relays messages.
-// Client -> server: "ping", {t:"find",ts,i} {t:"leave"} {t:"msg",m} {t:"typing"} {t:"report",r} {t:"block"}
-// Server -> client: "pong", {t:"online",n} {t:"matched",c} {t:"msg",m} {t:"typing"} {t:"left"} {t:"verify"} {t:"banned"}
+// duostranger backend. One Durable Object pairs strangers and relays messages.
+// Sessions survive page refreshes and short disconnects (GRACE) so a chat can resume.
+// Client -> server: "ping", {t:find,ts,i} {t:leave} {t:msg,m} {t:typing} {t:report,r} {t:block}
+// Server -> client: "pong", {t:online,n} {t:matched,c} {t:msg,m} {t:typing} {t:left} {t:verify}
+//                   {t:banned} {t:resume,c,h,e} {t:away} {t:back}
 
 export default {
   async fetch(req, env) {
@@ -19,7 +21,7 @@ export default {
   },
 };
 
-const DAY = 864e5;
+const DAY = 864e5, GRACE = 600e3, HIST = 60;
 const att = (ws) => ws.deserializeAttachment() || {};
 const put = (ws, a) => ws.serializeAttachment(a);
 const out = (ws, o) => { try { ws.send(typeof o === "string" ? o : JSON.stringify(o)); } catch {} };
@@ -30,32 +32,90 @@ async function hashIp(ip, salt) {
 }
 
 export class Lobby {
-  constructor(state, env) { this.state = state; this.env = env || {}; }
+  constructor(state, env) {
+    this.state = state; this.env = env || {};
+    this.S = new Map();      // sid -> session (kept in memory, flushed to storage every ~2s)
+    this.dirty = new Set();
+    this.next = Infinity;    // time of the next scheduled alarm
+    state.blockConcurrencyWhile(async () => {
+      const all = await state.storage.list({ prefix: "s:" });
+      for (const [k, v] of all) this.S.set(k.slice(2), v);
+    });
+  }
 
+  // ---------- helpers ----------
   live() { return this.state.getWebSockets().filter((w) => w.readyState === 1); }
-  byId(id) { return this.live().find((w) => att(w).id === id); }
+  sock(sid) { return this.live().find((w) => att(w).sid === sid); }
   broadcastOnline() { const n = this.live().length; for (const w of this.live()) out(w, { t: "online", n }); }
+  mark(s) { this.dirty.add(s.sid); this.schedule(); }
+  drop(sid) { this.S.delete(sid); this.dirty.delete(sid); this.state.storage.delete("s:" + sid); }
+  schedule() {
+    let t = Infinity;
+    if (this.dirty.size) t = Date.now() + 2000;
+    for (const s of this.S.values()) if (s.gone) t = Math.min(t, s.gone + GRACE + 500);
+    if (t < this.next) { this.next = t; this.state.storage.setAlarm(t); }
+  }
 
+  async alarm() {
+    this.next = Infinity;
+    for (const sid of this.dirty) { const s = this.S.get(sid); if (s) this.state.storage.put("s:" + sid, s); }
+    this.dirty.clear();
+    const now = Date.now();
+    for (const s of [...this.S.values()]) if (s.gone && now - s.gone > GRACE) { this.unpair(s); this.drop(s.sid); }
+    this.schedule();
+  }
+
+  // ---------- connection ----------
   async fetch(request) {
+    const url = new URL(request.url);
+    let sid = url.searchParams.get("sid") || "";
+    if (!/^[A-Za-z0-9]{16,40}$/.test(sid)) sid = crypto.randomUUID().replace(/-/g, "");
     const ip = await hashIp(request.headers.get("x-ip") || "0", this.env.IP_SALT || "ds");
-    // bot protection: cap simultaneous connections per IP
-    if (this.live().filter((w) => att(w).ip === ip).length >= 5) return new Response("Too many connections", { status: 429 });
+    // bot protection: cap simultaneous connections per IP (a reconnect with the same sid replaces the old socket)
+    if (this.live().filter((w) => att(w).ip === ip && att(w).sid !== sid).length >= 5) return new Response("Too many connections", { status: 429 });
+    const olds = this.live().filter((w) => att(w).sid === sid);
     const [client, server] = Object.values(new WebSocketPair());
     this.state.acceptWebSocket(server);
-    put(server, { id: crypto.randomUUID(), ip, c: request.headers.get("x-country") || "XX", p: null, w: false, v: false, prev: null, blk: [], i: [], last: 0, lf: 0, since: 0 });
+    this.join(server, sid, ip, request.headers.get("x-country") || "XX");
+    for (const o of olds) { try { o.close(1000, "replaced"); } catch {} }
     this.broadcastOnline();
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  unpair(ws) {
-    const a = att(ws);
-    if (a.p) {
-      const partner = this.byId(a.p);
-      if (partner) { put(partner, { ...att(partner), p: null }); out(partner, { t: "left" }); }
-      a.prev = a.p;
+  join(ws, sid, ip, c) {
+    let S = this.S.get(sid);
+    if (!S) {
+      S = { sid, ip, c, p: null, pc: "XX", prev: null, blk: [], i: [], v: false, w: false, since: 0, last: 0, lf: 0, hist: [], gone: 0, pl: false };
+      this.S.set(sid, S);
     }
-    a.p = null; a.w = false;
-    put(ws, a);
+    S.ip = ip; S.c = c; S.gone = 0;
+    put(ws, { sid, ip });
+    this.mark(S);
+    // resume an active chat
+    const P = S.p && this.S.get(S.p);
+    if (S.p && P) {
+      out(ws, { t: "resume", c: S.pc, h: S.hist });
+      const ps = this.sock(P.sid); if (ps) out(ps, { t: "back" });
+    } else if (S.p || S.pl) {
+      // partner is gone for good
+      const h = S.hist; S.p = null; S.pl = false; S.hist = [];
+      out(ws, { t: "resume", c: S.pc, h, e: 1 });
+    }
+  }
+
+  unpair(S) {
+    if (S.p) {
+      const P = this.S.get(S.p);
+      if (P) {
+        P.p = null; P.prev = S.sid; P.pc = P.pc || "XX";
+        const w = this.sock(P.sid);
+        if (w) { P.hist = []; out(w, { t: "left" }); } else P.pl = true; // keep history to show on return
+        this.mark(P);
+      }
+      S.prev = S.p;
+    }
+    S.p = null; S.w = false; S.hist = [];
+    this.mark(S);
   }
 
   async verify(token) {
@@ -81,74 +141,92 @@ export class Lobby {
     await s.put("ban:" + ip, now + DAY * Math.min(30, 3 ** nb));
     await s.put("nb:" + ip, nb + 1);
     await s.delete(k);
-    for (const w of this.live()) if (att(w).ip === ip) { out(w, { t: "banned" }); this.unpair(w); try { w.close(1000, "banned"); } catch {} }
+    for (const o of [...this.S.values()]) {
+      if (o.ip !== ip) continue;
+      const w = this.sock(o.sid);
+      if (w) out(w, { t: "banned" });
+      this.unpair(o);
+      if (w) try { w.close(1000, "banned"); } catch {}
+    }
   }
 
+  // ---------- messages ----------
   async webSocketMessage(ws, data) {
     if (data === "ping") return out(ws, "pong");
     let m; try { m = JSON.parse(data); } catch { return; }
+    const S = this.S.get(att(ws).sid);
+    if (!S) return;
 
     if (m.t === "find") {
-      let a = att(ws);
       const now = Date.now();
-      if (now - a.lf < 800) return; // find flood limit
-      put(ws, { ...a, lf: now });
-      // --- async checks first; matching below is synchronous so it can't race ---
-      if (!a.v) {
+      if (now - S.lf < 800) return; // find flood limit
+      S.lf = now;
+      // async checks first; matching below is synchronous so it can't race
+      if (!S.v) {
         if (!(await this.verify(m.ts))) return out(ws, { t: "verify" });
-        put(ws, { ...att(ws), v: true });
+        S.v = true;
       }
-      const until = await this.state.storage.get("ban:" + a.ip);
+      const until = await this.state.storage.get("ban:" + S.ip);
       if (until && until > Date.now()) return out(ws, { t: "banned" });
       if (ws.readyState !== 1) return;
 
-      this.unpair(ws);
-      const me = att(ws);
-      me.i = Array.isArray(m.i) ? m.i.filter((x) => typeof x === "string").slice(0, 9).map((x) => x.slice(0, 20)) : [];
-      const pool = this.live().filter((w) => {
-        if (w === ws) return false;
-        const o = att(w);
-        return o.w && o.id !== me.prev && o.prev !== me.id && !(me.blk || []).includes(o.ip) && !(o.blk || []).includes(me.ip);
-      });
-      const score = (w) => att(w).i.filter((x) => me.i.includes(x)).length;
-      pool.sort((x, y) => score(y) - score(x) || att(x).since - att(y).since);
-      const other = pool[0];
-      if (other) {
-        const o = att(other);
-        put(other, { ...o, w: false, p: me.id });
-        put(ws, { ...me, w: false, p: o.id });
-        out(ws, { t: "matched", c: o.c });
-        out(other, { t: "matched", c: me.c });
+      this.unpair(S);
+      S.i = Array.isArray(m.i) ? m.i.filter((x) => typeof x === "string").slice(0, 9).map((x) => x.slice(0, 20)) : [];
+      const pool = [...this.S.values()].filter((o) =>
+        o !== S && o.w && !o.gone && this.sock(o.sid) &&
+        o.sid !== S.prev && o.prev !== S.sid && !S.blk.includes(o.ip) && !o.blk.includes(S.ip));
+      const score = (o) => o.i.filter((x) => S.i.includes(x)).length;
+      pool.sort((x, y) => score(y) - score(x) || x.since - y.since);
+      const O = pool[0];
+      if (O) {
+        O.w = false; O.p = S.sid; O.pc = S.c; O.hist = [];
+        S.w = false; S.p = O.sid; S.pc = O.c; S.hist = [];
+        this.mark(O);
+        out(ws, { t: "matched", c: O.c });
+        const ow = this.sock(O.sid); if (ow) out(ow, { t: "matched", c: S.c });
       } else {
-        put(ws, { ...me, w: true, since: Date.now() });
+        S.w = true; S.since = Date.now();
       }
+      this.mark(S);
     } else if (m.t === "leave") {
-      this.unpair(ws);
+      this.unpair(S);
     } else if (m.t === "report" || m.t === "block") {
-      const a = att(ws);
-      const partner = a.p && this.byId(a.p);
-      if (!partner) return;
-      const pa = att(partner);
-      put(ws, { ...a, blk: [...new Set([...(a.blk || []), pa.ip])].slice(-20) });
-      this.unpair(ws);
-      if (m.t === "report") await this.strike(pa.ip, a.ip);
+      const P = S.p && this.S.get(S.p);
+      if (!P) return;
+      const pip = P.ip;
+      S.blk = [...new Set([...S.blk, pip])].slice(-20);
+      this.unpair(S);
+      if (m.t === "report") await this.strike(pip, S.ip);
     } else if (m.t === "msg" || m.t === "typing") {
-      const a = att(ws);
-      if (!a.p) return;
+      const P = S.p && this.S.get(S.p);
+      if (!P) return;
       const now = Date.now();
-      if (now - a.last < 150) return; // message flood limit
-      put(ws, { ...a, last: now });
-      const partner = this.byId(a.p);
-      if (!partner) return;
-      if (m.t === "typing") out(partner, { t: "typing" });
-      else {
-        const text = String(m.m ?? "").trim().slice(0, 500);
-        if (text) out(partner, { t: "msg", m: text });
-      }
+      if (now - S.last < 150) return; // message flood limit
+      S.last = now;
+      const pw = this.sock(P.sid);
+      if (m.t === "typing") { if (pw) out(pw, { t: "typing" }); return; }
+      const text = String(m.m ?? "").trim().slice(0, 500);
+      if (!text) return;
+      S.hist.push({ f: "me", m: text }); if (S.hist.length > HIST) S.hist.shift();
+      P.hist.push({ f: "th", m: text }); if (P.hist.length > HIST) P.hist.shift();
+      this.mark(S); this.mark(P);
+      if (pw) out(pw, { t: "msg", m: text });
     }
   }
 
   webSocketClose(ws) { this.gone(ws); }
   webSocketError(ws) { this.gone(ws); }
-  gone(ws) { try { this.unpair(ws); ws.close(); } catch {} this.broadcastOnline(); }
+  gone(ws) {
+    const sid = att(ws).sid;
+    try { ws.close(); } catch {}
+    const S = this.S.get(sid);
+    if (S && !this.sock(sid)) { // no newer socket took over
+      S.w = false; S.gone = Date.now();
+      const P = S.p && this.S.get(S.p);
+      const pw = P && this.sock(P.sid);
+      if (pw) out(pw, { t: "away" });
+      this.mark(S);
+    }
+    this.broadcastOnline();
+  }
 }

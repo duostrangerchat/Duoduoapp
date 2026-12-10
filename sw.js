@@ -5,7 +5,7 @@ self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(k => Pro
 self.addEventListener("fetch", e => {
   const r = e.request, u = new URL(r.url);
   if (r.method !== "GET" || u.origin !== location.origin) return;
-  if (u.pathname.startsWith("/icons/")) {
+  if (u.pathname.startsWith("/icon-")) {
     e.respondWith(caches.match(r).then(m => m || fetch(r).then(x => { const c = x.clone(); caches.open(V).then(ca => ca.put(r, c)); return x; })));
     return;
   }

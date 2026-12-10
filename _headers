@@ -10,7 +10,7 @@
 /index.html
   Cache-Control: no-cache, no-store, must-revalidate
 
-/icons/*
+/icon-*
   Cache-Control: public, max-age=604800
 
 /*
