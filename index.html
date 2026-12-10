@@ -68,6 +68,14 @@ h1 span{background:var(--lime);color:#1A1033;padding:0 10px;border-radius:14px;d
 .bar .sk{padding:0 16px;border-radius:99px;border:2px solid var(--line);font-weight:800;background:var(--lime);color:#1A1033}
 .bar .sd{padding:0 18px;border-radius:99px;background:var(--pri);color:#fff;font-weight:800;border:2px solid var(--line)}
 .bar button:disabled{opacity:.45}
+.mic{padding:0 12px;border-radius:99px;border:2px solid var(--line);background:var(--bg);font-size:18px}
+.bar[hidden],.mic[hidden]{display:none!important}
+.rec{align-items:center}.rec i{width:12px;height:12px;border-radius:50%;background:#e5383b;animation:bn 1s infinite;flex:none}
+.rec span{flex:1;font-weight:800}
+.rec button{padding:10px 16px;border-radius:99px;border:2px solid var(--line);font-weight:800;background:var(--bg);color:var(--ink)}
+.rec #rs{background:var(--pri);color:#fff}
+.b.vn{display:flex;align-items:center;gap:10px;cursor:pointer;font-weight:700;min-width:160px}
+.dlg button[data-v=cancel]{border-color:transparent;color:var(--mut)}
 .ck{display:flex;gap:10px;align-items:flex-start;margin-top:16px;font-size:14px;line-height:1.35;color:var(--mut)}
 .ck input{width:22px;height:22px;flex:none;accent-color:var(--pri);margin-top:1px}
 .ck a{color:var(--ink);font-weight:700}
@@ -96,6 +104,7 @@ h1 span{background:var(--lime);color:#1A1033;padding:0 10px;border-radius:14px;d
   <div class="lbl">What are you into?</div>
   <div class="chips" id="chips"></div>
   <label class="ck"><input type="checkbox" id="age"><span>I’m 18 or older and I agree to the <a href="/terms.html" target="_blank">Terms</a> and <a href="/privacy.html" target="_blank">Privacy Policy</a>.</span></label>
+  <label class="ck"><input type="checkbox" id="vo"><span>Allow voice notes (off by default). Your voice can reveal who you are and the other person could record it. Works only if you both turn it on.</span></label>
   <div id="ts"></div>
   <button class="go" id="start" disabled>Find a stranger</button>
   <p class="fine" id="fine">Be kind. Never share personal details or send money.</p>
@@ -107,8 +116,17 @@ h1 span{background:var(--lime);color:#1A1033;padding:0 10px;border-radius:14px;d
  <section class="screen" id="chat">
   <div class="chead"><div class="sav" id="sav">👤</div><div><b>Stranger</b><small id="loc"></small></div><button class="x" id="rep" aria-label="Block or report">⚑ Report</button><button class="x" id="leave">Home</button></div>
   <div id="log" aria-live="polite"></div>
-  <div class="bar"><button class="sk" id="skip">Skip</button><input id="msg" placeholder="Say something…" autocomplete="off" aria-label="Message"><button class="sd" id="send" disabled>Send</button></div>
+  <div class="bar" id="bar"><button class="sk" id="skip">Skip</button><input id="msg" placeholder="Say something…" autocomplete="off" aria-label="Message"><button class="mic" id="mic" hidden aria-label="Voice note">🎤</button><button class="sd" id="send" disabled>Send</button></div>
+  <div class="bar rec" id="rec" hidden><i></i><span id="rt">0:00</span><button id="rc">Cancel</button><button id="rs">Send</button></div>
  </section>
+</div>
+<div class="dlg" id="vdlg" hidden role="dialog" aria-label="Voice note notice">
+ <div>
+  <b>Before you send a voice note</b>
+  <p>Your voice can reveal your age, gender and accent, and the other person could record it. Don’t share personal details. Use voice only if you’re comfortable.</p>
+  <button data-v="ok">I understand</button>
+  <button data-v="cancel">Cancel</button>
+ </div>
 </div>
 <div class="dlg" id="dlg" hidden role="dialog" aria-label="Block or report">
  <div>
@@ -172,7 +190,7 @@ function add(t,c){const d=document.createElement("div");d.className="b "+c;d.tex
 function sys(t){const d=document.createElement("div");d.className="sys";d.textContent=t;$("#log").append(d);$("#log").scrollTop=1e9}
 function typing(on){const o=$("#tp");if(o)o.remove();if(on){const d=document.createElement("div");d.id="tp";d.className="b th typ";d.innerHTML="<i></i><i></i><i></i>";$("#log").append(d);$("#log").scrollTop=1e9}}
 function reply(m){clearTimeout(timer);typing(true);timer=setTimeout(()=>{typing(false);add(m||REP[Math.floor(Math.random()*REP.length)],"th")},900+Math.random()*1400)}
-function end(t){over=true;typing(false);sys(t);$("#msg").disabled=true;$("#send").disabled=true;$("#skip").textContent="Next"}
+function end(t){over=true;if(mr&&mr.state==="recording"){sendIt=false;mr.stop()}micUI();typing(false);sys(t);$("#msg").disabled=true;$("#send").disabled=true;$("#skip").textContent="Next"}
 function runMatch(){show("match");TG=null;$("#mt").textContent="Finding a stranger…";$("#ms").textContent="Scanning the globe";
  let lon=Math.random()*6,lat=.25,t0=null,sl=0,tl=0,tp=0,fl=0;cancelAnimationFrame(raf);
  (function f(now){
@@ -189,7 +207,7 @@ function conn(cb){
  if(ws&&ws.readyState===1)return cb();
  if(ws&&ws.readyState===0)return ws.addEventListener("open",cb,{once:true});
  const w=new WebSocket((WS_URL||((location.protocol==="https:"?"wss://":"ws://")+location.host+"/ws"))+"?sid="+SID);ws=w;
- w.onopen=cb;
+ w.onopen=()=>{tx({t:"vo",v:VO});cb()};
  w.onmessage=e=>{if(e.data==="pong")return;try{on(JSON.parse(e.data))}catch{}};
  w.onclose=()=>{if(ws!==w)return;ws=null;if(!bot&&!over&&$("#chat").classList.contains("on")){if(!tries)sys("Connection lost. Reconnecting…");retry()}}}
 function retry(){
@@ -207,9 +225,12 @@ function on(m){
  else if(m.t==="resume"){resumed=true;tries=0;bot=false;over=false;clearTimeout(waitT);clearTimeout(timer);cancelAnimationFrame(raf);TG=place(m.c||"XX");
   $("#log").innerHTML="";(m.h||[]).forEach(x=>add(x.m,x.f==="me"?"me":"th"));
   $("#sav").textContent=["🧑🏾","👩🏽","🧑🏻","👧🏿","🧔🏼","👩🏻"][((m.c||"X").charCodeAt(0))%6];
-  $("#loc").textContent=TG[1]+" "+TG[0];$("#rep").hidden=false;$("#skip").textContent="Skip";show("chat");
+  $("#loc").textContent=TG[1]+" "+TG[0];$("#rep").hidden=false;micUI();$("#skip").textContent="Skip";show("chat");
   $("#msg").disabled=false;$("#send").disabled=!$("#msg").value.trim();
   if(m.e)end("Stranger left the chat.");else sys("Reconnected")}
+ else if(m.t==="voice"){typing(false);try{if(!/^audio\/(webm|mp4|ogg|aac|mpeg)$/.test(m.mt))return;const bin=atob(m.d),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);addVoice(new Blob([u],{type:m.mt}),m.s||0,"th")}catch{}}
+ else if(m.t==="vok"){if(pendV){addVoice(pendV.b,pendV.s,"me");pendV=null}}
+ else if(m.t==="vno"){pendV=null;sys(m.r==="them"?"Stranger hasn’t turned on voice notes.":m.r==="wait"?"Voice notes unlock after you both have sent 3 messages.":m.r==="fast"?"Slow down a little.":"Turn on voice notes on the home screen first.")}
  else if(m.t==="away")sys("Stranger lost connection. Waiting for them to come back…");
  else if(m.t==="back")sys("Stranger is back.");
  else if(m.t==="verify")needVerify();
@@ -217,7 +238,7 @@ function on(m){
 function begin(T){count=0;over=false;$("#log").innerHTML="";$("#sav").textContent=bot?"🤖":["🧑🏾","👩🏽","🧑🏻","👧🏿","🧔🏼","👩🏻"][Math.floor(Math.random()*6)];
  $("#loc").textContent=bot?"Practice bot · nobody else online":T[1]+" "+T[0];show("chat");
  sys(bot?"No one else is online right now, so here’s a friendly bot.":"Connected to a stranger in "+T[1]+" "+T[0]+". Say hi!");
- $("#rep").hidden=bot;$("#msg").disabled=false;$("#send").disabled=true;if(bot)timer=setTimeout(()=>reply("hey 👋"),1000)}
+ $("#rep").hidden=bot;micUI();$("#msg").disabled=false;$("#send").disabled=true;if(bot)timer=setTimeout(()=>reply("hey 👋"),1000)}
 function find(){bot=false;over=false;clearTimeout(timer);clearTimeout(waitT);$("#skip").textContent="Skip";runMatch();
  conn(()=>tx({t:"find",ts:tok,i:[...sel.tags]}));
  waitT=setTimeout(()=>{if(!TG){tx({t:"leave"});bot=true;TG=place("XX");TG[0]="Duo Bot";TG[1]="🤖"}},9000)}
@@ -238,6 +259,44 @@ dlg.addEventListener("click",e=>{const b=e.target.closest("button");if(e.target=
  if(!b)return;const a=b.dataset.a;dlg.hidden=true;if(over)return;
  tx(a==="block"?{t:"block"}:{t:"report",r:a});
  end(a==="block"?"You blocked this stranger.":"Reported and blocked. Thanks for keeping duostranger safe.")});
+let VO=false;try{VO=localStorage.getItem("ds_vo")==="1"}catch{}
+let mr=null,chunks=[],rtimer=null,rstart=0,rmime="",sendIt=false,pendV=null;
+function fmtT(s){s=Math.round(s);return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")}
+function micUI(){$("#mic").hidden=!VO||bot||over||!window.MediaRecorder||!navigator.mediaDevices}
+$("#vo").checked=VO;
+$("#vo").onchange=()=>{VO=$("#vo").checked;try{localStorage.setItem("ds_vo",VO?"1":"0")}catch{}if(ws&&ws.readyState===1)tx({t:"vo",v:VO})};
+function addVoice(blob,secs,who){
+ const url=URL.createObjectURL(blob),d=document.createElement("div");d.className="b "+who+" vn";
+ const ic=document.createElement("span");ic.textContent="▶";const lb=document.createElement("span");lb.textContent="Voice note · "+fmtT(secs);
+ d.append(ic,lb);const a=new Audio(url);let cur=null;
+ a.onplay=()=>{ic.textContent="⏸";if(cur&&cur!==a)cur.pause();cur=a;window._va&&window._va!==a&&window._va.pause();window._va=a};
+ a.onpause=a.onended=()=>{ic.textContent="▶"};
+ d.onclick=()=>{if(a.paused)a.play().catch(()=>sys("Couldn’t play this voice note on your device."));else a.pause()};
+ $("#log").append(d);$("#log").scrollTop=1e9}
+async function startRec(){
+ try{
+  const st=await navigator.mediaDevices.getUserMedia({audio:true});
+  const mt=["audio/webm;codecs=opus","audio/mp4","audio/webm","audio/ogg;codecs=opus"].find(t=>MediaRecorder.isTypeSupported(t))||"";
+  mr=new MediaRecorder(st,mt?{mimeType:mt,audioBitsPerSecond:24000}:{audioBitsPerSecond:24000});
+  chunks=[];rmime=(mr.mimeType||mt||"audio/webm").split(";")[0];sendIt=false;
+  mr.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+  mr.onstop=()=>{st.getTracks().forEach(t=>t.stop());clearInterval(rtimer);$("#rec").hidden=true;$("#bar").hidden=false;
+   if(!sendIt)return;const secs=Math.min(30,(Date.now()-rstart)/1000);
+   if(secs<1){sys("Too short.");return}
+   const blob=new Blob(chunks,{type:rmime});
+   if(blob.size>190000){sys("That voice note is too big.");return}
+   const fr=new FileReader();
+   fr.onload=()=>{pendV={b:blob,s:secs};tx({t:"voice",d:String(fr.result).split(",")[1],mt:blob.type,s:Math.round(secs)})};
+   fr.readAsDataURL(blob)};
+  mr.start();rstart=Date.now();$("#bar").hidden=true;$("#rec").hidden=false;$("#rt").textContent="0:00";
+  rtimer=setInterval(()=>{const s=(Date.now()-rstart)/1000;$("#rt").textContent=fmtT(s);if(s>=30){sendIt=true;mr.stop()}},250)
+ }catch{sys("Microphone is blocked. Allow it in your browser settings to send voice notes.")}}
+$("#mic").onclick=()=>{if(over||bot)return;let ok=false;try{ok=localStorage.getItem("ds_vwarn")==="1"}catch{}if(ok)startRec();else $("#vdlg").hidden=false};
+$("#vdlg").addEventListener("click",e=>{const b=e.target.closest("button");
+ if(e.target.id==="vdlg"||(b&&b.dataset.v==="cancel")){$("#vdlg").hidden=true;return}
+ if(b&&b.dataset.v==="ok"){try{localStorage.setItem("ds_vwarn","1")}catch{}$("#vdlg").hidden=true;startRec()}});
+$("#rc").onclick=()=>{sendIt=false;if(mr&&mr.state==="recording")mr.stop()};
+$("#rs").onclick=()=>{sendIt=true;if(mr&&mr.state==="recording")mr.stop()};
 conn(()=>{});
 setInterval(()=>{if(ws&&ws.readyState===1)ws.send("ping")},30000);
 if("serviceWorker"in navigator)addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(()=>{}));

@@ -10,5 +10,6 @@ Secrets (Worker -> Settings -> Variables and Secrets):
 - TURNSTILE_SECRET Turnstile secret key (bot check; skipped if unset)
 Site key goes in index.html: const TS_KEY="...";
 
+Voice notes: opt-in on the home screen, both people must enable, unlocks after 3 messages each, max 30s, relayed only.
 Settings in worker.js: GRACE (how long a chat is held after a disconnect, now 10 min), HIST (messages kept, 60).
 Still to do: replace YOUR-DOMAIN in index.html, fill [DATE] and [your-email] in terms.html and privacy.html.

@@ -85,7 +85,7 @@ export class Lobby {
   join(ws, sid, ip, c) {
     let S = this.S.get(sid);
     if (!S) {
-      S = { sid, ip, c, p: null, pc: "XX", prev: null, blk: [], i: [], v: false, w: false, since: 0, last: 0, lf: 0, hist: [], gone: 0, pl: false };
+      S = { sid, ip, c, p: null, pc: "XX", prev: null, blk: [], i: [], v: false, w: false, since: 0, last: 0, lf: 0, hist: [], gone: 0, pl: false, vo: false, n: 0, lv: 0 };
       this.S.set(sid, S);
     }
     S.ip = ip; S.c = c; S.gone = 0;
@@ -107,14 +107,14 @@ export class Lobby {
     if (S.p) {
       const P = this.S.get(S.p);
       if (P) {
-        P.p = null; P.prev = S.sid; P.pc = P.pc || "XX";
+        P.p = null; P.n = 0; P.prev = S.sid; P.pc = P.pc || "XX";
         const w = this.sock(P.sid);
         if (w) { P.hist = []; out(w, { t: "left" }); } else P.pl = true; // keep history to show on return
         this.mark(P);
       }
       S.prev = S.p;
     }
-    S.p = null; S.w = false; S.hist = [];
+    S.p = null; S.w = false; S.hist = []; S.n = 0;
     this.mark(S);
   }
 
@@ -179,8 +179,8 @@ export class Lobby {
       pool.sort((x, y) => score(y) - score(x) || x.since - y.since);
       const O = pool[0];
       if (O) {
-        O.w = false; O.p = S.sid; O.pc = S.c; O.hist = [];
-        S.w = false; S.p = O.sid; S.pc = O.c; S.hist = [];
+        O.w = false; O.p = S.sid; O.pc = S.c; O.hist = []; O.n = 0;
+        S.w = false; S.p = O.sid; S.pc = O.c; S.hist = []; S.n = 0;
         this.mark(O);
         out(ws, { t: "matched", c: O.c });
         const ow = this.sock(O.sid); if (ow) out(ow, { t: "matched", c: S.c });
@@ -197,6 +197,29 @@ export class Lobby {
       S.blk = [...new Set([...S.blk, pip])].slice(-20);
       this.unpair(S);
       if (m.t === "report") await this.strike(pip, S.ip);
+    } else if (m.t === "vo") {
+      S.vo = !!m.v; this.mark(S);
+    } else if (m.t === "voice") {
+      // Voice notes: both people must opt in, and both must have sent 3+ text messages. Relayed only, never stored.
+      const P = S.p && this.S.get(S.p);
+      if (!P) return;
+      if (!S.vo) return out(ws, { t: "vno", r: "self" });
+      if (!P.vo) return out(ws, { t: "vno", r: "them" });
+      if ((S.n || 0) < 3 || (P.n || 0) < 3) return out(ws, { t: "vno", r: "wait" });
+      const now = Date.now();
+      if (now - (S.lv || 0) < 3000) return out(ws, { t: "vno", r: "fast" });
+      const mt = String(m.mt || "").split(";")[0];
+      if (typeof m.d !== "string" || m.d.length > 260000 || !/^[A-Za-z0-9+/=]+$/.test(m.d) || !/^audio\/(webm|mp4|ogg|aac|mpeg)$/.test(mt)) return;
+      S.lv = now;
+      const secs = Math.max(0, Math.min(31, Math.round(Number(m.s) || 0)));
+      const label = "🎤 Voice note";
+      S.hist.push({ f: "me", m: label }); if (S.hist.length > HIST) S.hist.shift();
+      P.hist.push({ f: "th", m: label }); if (P.hist.length > HIST) P.hist.shift();
+      this.mark(S); this.mark(P);
+      const pw = this.sock(P.sid);
+      if (!pw) return out(ws, { t: "vno", r: "them" });
+      out(pw, { t: "voice", d: m.d, mt, s: secs });
+      out(ws, { t: "vok" });
     } else if (m.t === "msg" || m.t === "typing") {
       const P = S.p && this.S.get(S.p);
       if (!P) return;
@@ -207,6 +230,7 @@ export class Lobby {
       if (m.t === "typing") { if (pw) out(pw, { t: "typing" }); return; }
       const text = String(m.m ?? "").trim().slice(0, 500);
       if (!text) return;
+      S.n = (S.n || 0) + 1;
       S.hist.push({ f: "me", m: text }); if (S.hist.length > HIST) S.hist.shift();
       P.hist.push({ f: "th", m: text }); if (P.hist.length > HIST) P.hist.shift();
       this.mark(S); this.mark(P);
