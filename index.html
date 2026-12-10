@@ -56,18 +56,19 @@ h1 span{background:var(--lime);color:#1A1033;padding:0 10px;border-radius:14px;d
 .chead .x{margin-left:auto;font-size:13px;font-weight:700;padding:8px 12px;border-radius:99px;border:2px solid var(--line)}
 #log{flex:1;overflow-y:auto;padding:16px 18px;display:flex;flex-direction:column;gap:8px}
 .sys{align-self:center;color:var(--mut);font-size:14px;background:var(--card);padding:6px 14px;border-radius:99px;margin:6px 0}
-.b{max-width:78%;padding:10px 15px;border-radius:20px;font-size:17px;line-height:1.3;border:2px solid var(--line);word-wrap:break-word;animation:pop .18s ease-out}
+.b{white-space:pre-wrap;overflow-wrap:anywhere;max-width:78%;padding:10px 15px;border-radius:20px;font-size:17px;line-height:1.3;border:2px solid var(--line);word-wrap:break-word;animation:pop .18s ease-out}
 @keyframes pop{from{transform:scale(.85);opacity:0}}
 .b.me{align-self:flex-end;background:var(--pri);color:#fff;border-bottom-right-radius:6px}
 .b.th{align-self:flex-start;background:var(--card);border-bottom-left-radius:6px}
 .typ{display:flex;gap:4px;padding:14px 16px}.typ i{width:7px;height:7px;border-radius:50%;background:var(--mut);animation:bn 1s infinite}
 .typ i:nth-child(2){animation-delay:.15s}.typ i:nth-child(3){animation-delay:.3s}
 @keyframes bn{50%{transform:translateY(-5px)}}
-.bar{display:flex;gap:8px;padding:12px 14px;border-top:2px solid var(--line);background:var(--card)}
-.bar input{flex:1;min-width:0;font:inherit;font-size:17px;padding:12px 16px;border-radius:99px;border:2px solid var(--line);background:var(--bg);color:var(--ink)}
+.bar{align-items:flex-end;display:flex;gap:8px;padding:12px 14px;border-top:2px solid var(--line);background:var(--card)}
+.bar textarea{flex:1;min-width:0;font:inherit;font-size:17px;line-height:1.3;padding:12px 16px;border-radius:24px;resize:none;max-height:124px;overflow-y:auto;border:2px solid var(--line);background:var(--bg);color:var(--ink)}
 .bar .sk{padding:0 16px;border-radius:99px;border:2px solid var(--line);font-weight:800;background:var(--lime);color:#1A1033}
 .bar .sd{padding:0 18px;border-radius:99px;background:var(--pri);color:#fff;font-weight:800;border:2px solid var(--line)}
 .bar button:disabled{opacity:.45}
+.bar button{min-height:50px}
 .mic{padding:0 12px;border-radius:99px;border:2px solid var(--line);background:var(--bg);font-size:18px}
 .bar[hidden],.mic[hidden]{display:none!important}
 .rec{align-items:center}.rec i{width:12px;height:12px;border-radius:50%;background:#e5383b;animation:bn 1s infinite;flex:none}
@@ -112,12 +113,12 @@ h1 span{background:var(--lime);color:#1A1033;padding:0 10px;border-radius:14px;d
  </section>
  <section class="screen" id="match">
   <canvas id="globe" width="840" height="840" aria-label="Spinning globe"></canvas>
-  <div id="mt">Finding a stranger…</div><div id="ms"></div><button class="chip" id="cancel" style="margin-top:18px">Cancel</button>
+  <div id="mt">Finding a stranger…</div><div id="ms"></div><button class="chip" id="retry" hidden style="margin-top:18px;background:var(--lime);color:#1A1033">Try again</button><button class="chip" id="cancel" style="margin-top:12px">Cancel</button>
  </section>
  <section class="screen" id="chat">
   <div class="chead"><div class="sav" id="sav">👤</div><div><b>Stranger</b><small id="loc"></small></div><button class="x" id="rep" aria-label="Block or report">⚑ Report</button><button class="x" id="leave">Home</button></div>
   <div id="log" aria-live="polite"></div>
-  <div class="bar" id="bar"><button class="sk" id="skip">Skip</button><input id="msg" placeholder="Say something…" autocomplete="off" aria-label="Message"><button class="mic" id="mic" hidden aria-label="Voice note">🎤</button><button class="sd" id="send" disabled>Send</button></div>
+  <div class="bar" id="bar"><button class="sk" id="skip">Skip</button><textarea id="msg" rows="1" maxlength="500" placeholder="Say something…" autocomplete="off" enterkeyhint="send" aria-label="Message"></textarea><button class="mic" id="mic" hidden aria-label="Voice note">🎤</button><button class="sd" id="send" disabled>Send</button></div>
   <div class="bar rec" id="rec" hidden><i></i><span id="rt">0:00</span><button id="rc">Cancel</button><button id="rs">Send</button></div>
  </section>
 </div>
@@ -185,14 +186,14 @@ let tok=null,tw=null;
 function upd(){$("#start").disabled=!($("#age").checked&&(!TS_KEY||tok))}
 function needVerify(){tok=null;try{if(tw!==null)turnstile.reset(tw)}catch{}upd();home();$("#fine").textContent="Please complete the human check, then try again."}
 function banned(){home();$("#fine").textContent="You’ve been temporarily blocked after reports from other users."}
-let ws,TG=null,timer,waitT,tpT,count=0,over=false,bot=false;
+let gaveUp=false,ws,TG=null,timer,waitT,tpT,count=0,over=false,bot=false;
 const REP=["hey 👋","how’s it going?","where are you from?","lol same","what are you into?","haha that’s funny 😂","wait really?","tell me more","omg 😭","i’m bored, entertain me","ok that’s actually cool"];
 function add(t,c){const d=document.createElement("div");d.className="b "+c;d.textContent=t;$("#log").append(d);$("#log").scrollTop=1e9}
 function sys(t){const d=document.createElement("div");d.className="sys";d.textContent=t;$("#log").append(d);$("#log").scrollTop=1e9}
 function typing(on){const o=$("#tp");if(o)o.remove();if(on){const d=document.createElement("div");d.id="tp";d.className="b th typ";d.innerHTML="<i></i><i></i><i></i>";$("#log").append(d);$("#log").scrollTop=1e9}}
 function reply(m){clearTimeout(timer);typing(true);timer=setTimeout(()=>{typing(false);add(m||REP[Math.floor(Math.random()*REP.length)],"th")},900+Math.random()*1400)}
 function end(t){over=true;if(mr&&mr.state==="recording"){sendIt=false;mr.stop()}micUI();typing(false);sys(t);$("#msg").disabled=true;$("#send").disabled=true;$("#skip").textContent="Next"}
-function runMatch(){show("match");TG=null;$("#mt").textContent="Finding a stranger…";$("#ms").textContent="Scanning the globe";
+function runMatch(){show("match");TG=null;$("#cancel").textContent="Cancel";$("#retry").hidden=true;$("#mt").textContent="Finding a stranger…";$("#ms").textContent="Scanning the globe";
  let lon=Math.random()*6,lat=.25,t0=null,sl=0,tl=0,tp=0,fl=0;cancelAnimationFrame(raf);
  (function f(now){
   if(!TG){lon+=.045;draw(lon,lat,0,["","🌍"]);sl=lon}
@@ -219,7 +220,7 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden&&!ws&&!ove
 function tx(o){if(ws&&ws.readyState===1)ws.send(JSON.stringify(o))}
 function on(m){
  if(m.t==="online")$("#online").textContent=m.n.toLocaleString();
- else if(m.t==="matched"){clearTimeout(waitT);bot=false;TG=place(m.c)}
+ else if(m.t==="matched"){if(gaveUp)return;clearTimeout(waitT);bot=false;TG=place(m.c)}
  else if(m.t==="msg"){typing(false);add(m.m,"th")}
  else if(m.t==="typing"){typing(true);clearTimeout(tpT);tpT=setTimeout(()=>typing(false),2500)}
  else if(m.t==="left")end("Stranger left the chat.");
@@ -242,14 +243,16 @@ function begin(T){count=0;over=false;$("#log").innerHTML="";$("#sav").textConten
  $("#rep").hidden=bot;micUI();$("#msg").disabled=false;$("#send").disabled=true;if(bot)timer=setTimeout(()=>reply("hey 👋"),1000)}
 function find(){bot=false;over=false;clearTimeout(timer);clearTimeout(waitT);$("#skip").textContent="Skip";runMatch();
  conn(()=>tx({t:"find",ts:tok,i:[...sel.tags]}));
- waitT=setTimeout(()=>{if(!TG){tx({t:"leave"});bot=true;TG=place("XX");TG[0]="Duo Bot";TG[1]="🤖"}},9000)}
-function send(){const v=$("#msg").value.trim();if(!v||over)return;$("#msg").value="";$("#send").disabled=true;add(v,"me");count++;
+ gaveUp=false;waitT=setTimeout(()=>{if(!TG)noOne()},30000)}
+function noOne(){gaveUp=true;tx({t:"leave"});cancelAnimationFrame(raf);$("#mt").textContent="No one is online right now";$("#ms").textContent="Please try again in a moment.";$("#cancel").textContent="Home";$("#retry").hidden=false}
+function send(){const v=$("#msg").value.trim();if(!v||over)return;$("#msg").value="";grow();$("#send").disabled=true;add(v,"me");count++;
  if(!bot)return tx({t:"msg",m:v});
  if(count>6&&Math.random()<.3){clearTimeout(timer);timer=setTimeout(()=>end("Bot left the chat."),1500)}else reply()}
 function home(){clearTimeout(timer);clearTimeout(waitT);cancelAnimationFrame(raf);tx({t:"leave"});$("#skip").textContent="Skip";show("home")}
-$("#start").onclick=()=>{try{localStorage.setItem("ds_age","1")}catch{}find()};$("#skip").onclick=find;$("#send").onclick=send;$("#leave").onclick=home;$("#cancel").onclick=home;
-let lt=0;$("#msg").addEventListener("input",()=>{$("#send").disabled=!$("#msg").value.trim()||over;if(!bot&&Date.now()-lt>2000){lt=Date.now();tx({t:"typing"})}});
-$("#msg").addEventListener("keydown",e=>{if(e.key==="Enter")send()});
+$("#start").onclick=()=>{try{localStorage.setItem("ds_age","1")}catch{}find()};$("#skip").onclick=find;$("#send").onclick=send;$("#leave").onclick=home;$("#cancel").onclick=home;$("#retry").onclick=find;
+function grow(){const m=$("#msg");m.style.height="auto";m.style.height=Math.min(m.scrollHeight,124)+"px"}
+let lt=0;$("#msg").addEventListener("input",()=>{grow();$("#send").disabled=!$("#msg").value.trim()||over;if(!bot&&Date.now()-lt>2000){lt=Date.now();tx({t:"typing"})}});
+$("#msg").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send()}});
 try{$("#age").checked=localStorage.getItem("ds_age")==="1"}catch{}
 $("#age").onchange=upd;upd();
 if(TS_KEY){const sc=document.createElement("script");sc.src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";sc.async=true;
