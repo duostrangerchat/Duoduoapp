@@ -35,6 +35,10 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--pri);outline-of
 h1{font-size:clamp(40px,12vw,56px);line-height:.95;letter-spacing:-.04em;font-weight:800;margin:26px 0 10px}
 h1 span{background:var(--lime);color:#1A1033;padding:0 10px;border-radius:14px;display:inline-block;transform:rotate(-2deg)}
 .sub{color:var(--mut);font-size:17px;max-width:30ch}
+.fld{display:block;width:100%;font:inherit;font-size:17px;padding:12px 16px;border-radius:16px;border:2px solid var(--line);background:var(--card);color:var(--ink);margin-bottom:10px}
+.hint{color:var(--mut);font-size:13px;margin-top:-2px}
+.nm{min-width:0;flex:1}.chead b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#sb{display:block;color:var(--mut);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#sb[hidden]{display:none}
 .lbl{font-weight:700;margin:22px 0 10px;font-size:15px}
 .avs{display:flex;gap:10px;overflow-x:auto;padding:4px 2px 8px}
 .av{flex:none;width:58px;height:58px;border-radius:20px;background:var(--card);border:2px solid var(--line);font-size:30px;display:grid;place-items:center}
@@ -106,6 +110,10 @@ h1 span{background:var(--lime);color:#1A1033;padding:0 10px;border-radius:14px;d
   <p class="sub">Anonymous chats with real people around the world. No sign-up.</p>
   <div class="lbl">Pick your look</div>
   <div class="avs" id="avs"></div>
+  <div class="lbl">Nickname &amp; bio (optional)</div>
+  <input class="fld" id="nm" maxlength="20" placeholder="Nickname" autocomplete="off">
+  <input class="fld" id="bio" maxlength="80" placeholder="Short bio, e.g. Lagos · football fan" autocomplete="off">
+  <p class="hint">Don’t use your real name, phone number or social handles.</p>
   <div class="lbl">What are you into?</div>
   <div class="chips" id="chips"></div>
   <label class="ck"><input type="checkbox" id="age"><span>I’m 18 or older and I agree to the <a href="/terms.html" target="_blank">Terms</a> and <a href="/privacy.html" target="_blank">Privacy Policy</a>.</span></label>
@@ -119,7 +127,7 @@ h1 span{background:var(--lime);color:#1A1033;padding:0 10px;border-radius:14px;d
   <div id="mt">Finding a stranger…</div><div id="ms"></div><button class="chip" id="retry" hidden style="margin-top:18px;background:var(--lime);color:#1A1033">Try again</button><button class="chip" id="cancel" style="margin-top:12px">Cancel</button>
  </section>
  <section class="screen" id="chat">
-  <div class="chead"><div class="sav" id="sav">👤</div><div><b>Stranger</b><small id="loc"></small></div><button class="x" id="rep" aria-label="Block or report">⚑ Report</button><button class="x" id="leave">Home</button></div>
+  <div class="chead"><div class="sav" id="sav">👤</div><div class="nm"><b id="sn">Stranger</b><small id="loc"></small><small id="sb" hidden></small></div><button class="x" id="rep" aria-label="Block or report">⚑ Report</button><button class="x" id="leave">Home</button></div>
   <div id="log" aria-live="polite"></div>
   <div class="bar" id="bar"><button class="sk" id="skip">Skip</button><textarea id="msg" rows="1" maxlength="500" placeholder="Say something…" autocomplete="off" enterkeyhint="send" aria-label="Message"></textarea><button class="mic" id="mic" hidden aria-label="Voice note">🎤</button><button class="sd" id="send" disabled>Send</button></div>
   <div class="bar rec" id="rec" hidden><i></i><span id="rt">0:00</span><button id="rc">Cancel</button><button id="rs">Send</button></div>
@@ -189,6 +197,17 @@ let tok=null,tw=null;
 function upd(){$("#start").disabled=!($("#age").checked&&(!TS_KEY||tok))}
 function needVerify(){tok=null;try{if(tw!==null)turnstile.reset(tw)}catch{}upd();home();$("#fine").textContent="Please complete the human check, then try again."}
 function banned(){home();$("#fine").textContent="You’ve been temporarily blocked after reports from other users."}
+let PN="",PB="";
+const BADW=new Set("fuck fucker fucking shit bitch cunt dick pussy porn nude nudes sex sexy horny naked boobs whore slut rape rapist nigger nigga faggot hitler ashawo oloshi escort hookup insta snap admin moderator support official duostranger".split(" "));
+function badText(t){
+ if(!t)return false;
+ if(/https?:|www\.|@|[a-z0-9-]+\.(com|ng|net|org|io|me|co|app|xyz|link|ly|gg)\b/i.test(t))return true;
+ if(/(\d[\s.\-()]*){7,}/.test(t))return true;
+ const L=t.toLowerCase().replace(/[01!|345$]/g,c=>({"0":"o","1":"i","!":"i","|":"i","3":"e","4":"a","5":"s","$":"s"})[c]);
+ if(/whatsapp|telegram|snapchat|instagram|tiktok|facebook|discord|cashapp|paypal|bitcoin|usdt|crypto|forex/.test(L.replace(/[^a-z]/g,"")))return true;
+ return L.split(/[^a-z]+/).some(w=>BADW.has(w));
+}
+function hdr(){$("#sn").textContent=PN||"Stranger";$("#sb").textContent=PB;$("#sb").hidden=!PB}
 let gaveUp=false,ws,TG=null,timer,waitT,tpT,count=0,over=false,bot=false;
 const REP=["hey 👋","how’s it going?","where are you from?","lol same","what are you into?","haha that’s funny 😂","wait really?","tell me more","omg 😭","i’m bored, entertain me","ok that’s actually cool"];
 function add(t,c){const d=document.createElement("div");d.className="b "+c;d.textContent=t;$("#log").append(d);$("#log").scrollTop=1e9}
@@ -223,14 +242,14 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden&&!ws&&!ove
 function tx(o){if(ws&&ws.readyState===1)ws.send(JSON.stringify(o))}
 function on(m){
  if(m.t==="online")$("#online").textContent=m.n.toLocaleString();
- else if(m.t==="matched"){if(gaveUp)return;clearTimeout(waitT);bot=false;TG=place(m.c)}
+ else if(m.t==="matched"){if(gaveUp)return;clearTimeout(waitT);bot=false;TG=place(m.c);PN=m.nm||"";PB=m.bio||""}
  else if(m.t==="msg"){typing(false);add(m.m,"th")}
  else if(m.t==="typing"){typing(true);clearTimeout(tpT);tpT=setTimeout(()=>typing(false),2500)}
  else if(m.t==="left")end("Stranger left the chat.");
  else if(m.t==="resume"){resumed=true;tries=0;bot=false;over=false;clearTimeout(waitT);clearTimeout(timer);cancelAnimationFrame(raf);TG=place(m.c||"XX");
   $("#log").innerHTML="";(m.h||[]).forEach(x=>add(x.m,x.f==="me"?"me":"th"));
   $("#sav").textContent=["🧑🏾","👩🏽","🧑🏻","👧🏿","🧔🏼","👩🏻"][((m.c||"X").charCodeAt(0))%6];
-  $("#loc").textContent=TG[1]+" "+TG[0];$("#rep").hidden=false;micUI();$("#skip").textContent="Skip";show("chat");
+  $("#loc").textContent=TG[1]+" "+TG[0];PN=m.nm||"";PB=m.bio||"";hdr();$("#rep").hidden=false;micUI();$("#skip").textContent="Skip";show("chat");
   $("#msg").disabled=false;$("#send").disabled=!$("#msg").value.trim();
   if(m.e)end("Stranger left the chat.");else sys("Reconnected")}
  else if(m.t==="voice"){typing(false);try{if(!/^audio\/(webm|mp4|ogg|aac|mpeg)$/.test(m.mt))return;const bin=atob(m.d),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);addVoice(new Blob([u],{type:m.mt}),m.s||0,"th")}catch{}}
@@ -242,17 +261,20 @@ function on(m){
  else if(m.t==="banned")banned()}
 function begin(T){count=0;over=false;$("#log").innerHTML="";$("#sav").textContent=bot?"🤖":["🧑🏾","👩🏽","🧑🏻","👧🏿","🧔🏼","👩🏻"][Math.floor(Math.random()*6)];
  $("#loc").textContent=bot?"Practice bot · nobody else online":T[1]+" "+T[0];show("chat");
- sys(bot?"No one else is online right now, so here’s a friendly bot.":"Connected to a stranger in "+T[1]+" "+T[0]+". Say hi!");
+ sys(bot?"No one else is online right now, so here’s a friendly bot.":"Connected to "+(PN||"a stranger")+" in "+T[1]+" "+T[0]+". Say hi!");if(!bot&&PB)sys("Bio: "+PB);hdr();
  $("#rep").hidden=bot;micUI();$("#msg").disabled=false;$("#send").disabled=true;if(bot)timer=setTimeout(()=>reply("hey 👋"),1000)}
 function find(){bot=false;over=false;clearTimeout(timer);clearTimeout(waitT);$("#skip").textContent="Skip";runMatch();
- conn(()=>tx({t:"find",ts:tok,i:[...sel.tags]}));
+ PN="";PB="";conn(()=>tx({t:"find",ts:tok,i:[...sel.tags],nm:$("#nm").value.trim(),bio:$("#bio").value.trim()}));
  gaveUp=false;waitT=setTimeout(()=>{if(!TG)noOne()},30000)}
 function noOne(){gaveUp=true;tx({t:"leave"});cancelAnimationFrame(raf);$("#mt").textContent="No one is online right now";$("#ms").textContent="Please try again in a moment.";$("#cancel").textContent="Home";$("#retry").hidden=false}
 function send(){const v=$("#msg").value.trim();if(!v||over)return;$("#msg").value="";grow();$("#send").disabled=true;add(v,"me");count++;
  if(!bot)return tx({t:"msg",m:v});
  if(count>6&&Math.random()<.3){clearTimeout(timer);timer=setTimeout(()=>end("Bot left the chat."),1500)}else reply()}
 function home(){clearTimeout(timer);clearTimeout(waitT);cancelAnimationFrame(raf);tx({t:"leave"});$("#skip").textContent="Skip";show("home")}
-$("#start").onclick=()=>{try{localStorage.setItem("ds_age","1")}catch{}find()};$("#skip").onclick=find;$("#send").onclick=send;$("#leave").onclick=home;$("#cancel").onclick=home;$("#retry").onclick=find;
+$("#start").onclick=()=>{const nm=$("#nm").value.trim(),bio=$("#bio").value.trim();
+ if(badText(nm)||badText(bio)){$("#fine").textContent="Your name or bio can’t include links, contact details or offensive words.";return}
+ try{localStorage.setItem("ds_age","1");localStorage.setItem("ds_nm",nm);localStorage.setItem("ds_bio",bio)}catch{}find()};
+try{$("#nm").value=localStorage.getItem("ds_nm")||"";$("#bio").value=localStorage.getItem("ds_bio")||""}catch{}$("#skip").onclick=find;$("#send").onclick=send;$("#leave").onclick=home;$("#cancel").onclick=home;$("#retry").onclick=find;
 function grow(){const m=$("#msg");m.style.height="auto";m.style.height=Math.min(m.scrollHeight,150)+"px"}
 let lt=0;$("#msg").addEventListener("input",()=>{grow();$("#send").disabled=!$("#msg").value.trim()||over;if(!bot&&Date.now()-lt>2000){lt=Date.now();tx({t:"typing"})}});
 $("#msg").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send()}});

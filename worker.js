@@ -22,6 +22,16 @@ export default {
 };
 
 const DAY = 864e5, GRACE = 600e3, HIST = 60;
+const BADW=new Set("fuck fucker fucking shit bitch cunt dick pussy porn nude nudes sex sexy horny naked boobs whore slut rape rapist nigger nigga faggot hitler ashawo oloshi escort hookup insta snap admin moderator support official duostranger".split(" "));
+function badText(t){
+ if(!t)return false;
+ if(/https?:|www\.|@|[a-z0-9-]+\.(com|ng|net|org|io|me|co|app|xyz|link|ly|gg)\b/i.test(t))return true;
+ if(/(\d[\s.\-()]*){7,}/.test(t))return true;
+ const L=t.toLowerCase().replace(/[01!|345$]/g,c=>({"0":"o","1":"i","!":"i","|":"i","3":"e","4":"a","5":"s","$":"s"})[c]);
+ if(/whatsapp|telegram|snapchat|instagram|tiktok|facebook|discord|cashapp|paypal|bitcoin|usdt|crypto|forex/.test(L.replace(/[^a-z]/g,"")))return true;
+ return L.split(/[^a-z]+/).some(w=>BADW.has(w));
+}
+const clean = (t, max) => String(t || "").replace(/[\u0000-\u001f\u007f<>]/g, "").replace(/\s+/g, " ").trim().slice(0, max);
 const att = (ws) => ws.deserializeAttachment() || {};
 const put = (ws, a) => ws.serializeAttachment(a);
 const out = (ws, o) => { try { ws.send(typeof o === "string" ? o : JSON.stringify(o)); } catch {} };
@@ -85,7 +95,7 @@ export class Lobby {
   join(ws, sid, ip, c) {
     let S = this.S.get(sid);
     if (!S) {
-      S = { sid, ip, c, p: null, pc: "XX", prev: null, blk: [], i: [], v: false, w: false, since: 0, last: 0, lf: 0, hist: [], gone: 0, pl: false, vo: false, n: 0, lv: 0 };
+      S = { sid, ip, c, p: null, pc: "XX", prev: null, blk: [], i: [], v: false, w: false, since: 0, last: 0, lf: 0, hist: [], gone: 0, pl: false, vo: false, n: 0, lv: 0, nm: "", bio: "", pn: "", pb: "" };
       this.S.set(sid, S);
     }
     S.ip = ip; S.c = c; S.gone = 0;
@@ -94,12 +104,12 @@ export class Lobby {
     // resume an active chat
     const P = S.p && this.S.get(S.p);
     if (S.p && P) {
-      out(ws, { t: "resume", c: S.pc, h: S.hist });
+      out(ws, { t: "resume", c: S.pc, nm: S.pn, bio: S.pb, h: S.hist });
       const ps = this.sock(P.sid); if (ps) out(ps, { t: "back" });
     } else if (S.p || S.pl) {
       // partner is gone for good
       const h = S.hist; S.p = null; S.pl = false; S.hist = [];
-      out(ws, { t: "resume", c: S.pc, h, e: 1 });
+      out(ws, { t: "resume", c: S.pc, nm: S.pn, bio: S.pb, h, e: 1 });
     }
   }
 
@@ -172,6 +182,8 @@ export class Lobby {
 
       this.unpair(S);
       S.i = Array.isArray(m.i) ? m.i.filter((x) => typeof x === "string").slice(0, 9).map((x) => x.slice(0, 20)) : [];
+      const nm = clean(m.nm, 20), bio = clean(m.bio, 80);
+      S.nm = badText(nm) ? "" : nm; S.bio = badText(bio) ? "" : bio;
       const pool = [...this.S.values()].filter((o) =>
         o !== S && o.w && !o.gone && this.sock(o.sid) &&
         o.sid !== S.prev && o.prev !== S.sid && !S.blk.includes(o.ip) && !o.blk.includes(S.ip));
@@ -179,11 +191,11 @@ export class Lobby {
       pool.sort((x, y) => score(y) - score(x) || x.since - y.since);
       const O = pool[0];
       if (O) {
-        O.w = false; O.p = S.sid; O.pc = S.c; O.hist = []; O.n = 0;
-        S.w = false; S.p = O.sid; S.pc = O.c; S.hist = []; S.n = 0;
+        O.w = false; O.p = S.sid; O.pc = S.c; O.hist = []; O.n = 0; O.pn = S.nm; O.pb = S.bio;
+        S.w = false; S.p = O.sid; S.pc = O.c; S.hist = []; S.n = 0; S.pn = O.nm; S.pb = O.bio;
         this.mark(O);
-        out(ws, { t: "matched", c: O.c });
-        const ow = this.sock(O.sid); if (ow) out(ow, { t: "matched", c: S.c });
+        out(ws, { t: "matched", c: O.c, nm: O.nm, bio: O.bio });
+        const ow = this.sock(O.sid); if (ow) out(ow, { t: "matched", c: S.c, nm: S.nm, bio: S.bio });
       } else {
         S.w = true; S.since = Date.now();
       }
