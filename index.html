@@ -63,12 +63,15 @@ h1 span{background:var(--lime);color:#1A1033;padding:0 10px;border-radius:14px;d
 .typ{display:flex;gap:4px;padding:14px 16px}.typ i{width:7px;height:7px;border-radius:50%;background:var(--mut);animation:bn 1s infinite}
 .typ i:nth-child(2){animation-delay:.15s}.typ i:nth-child(3){animation-delay:.3s}
 @keyframes bn{50%{transform:translateY(-5px)}}
-.bar{align-items:flex-end;display:flex;gap:8px;padding:12px 14px;border-top:2px solid var(--line);background:var(--card)}
-.bar textarea{flex:1;min-width:0;font:inherit;font-size:17px;line-height:1.3;padding:12px 16px;border-radius:24px;resize:none;max-height:124px;overflow-y:auto;border:2px solid var(--line);background:var(--bg);color:var(--ink)}
+.bar{display:grid;grid-template-columns:auto 1fr auto auto;gap:8px;padding:12px 14px;border-top:2px solid var(--line);background:var(--card)}
+.bar textarea{flex:1;min-width:0;font:inherit;font-size:17px;line-height:1.3;padding:12px 16px;border-radius:24px;resize:none;max-height:150px;overflow-y:auto;border:2px solid var(--line);background:var(--bg);color:var(--ink)}
 .bar .sk{padding:0 16px;border-radius:99px;border:2px solid var(--line);font-weight:800;background:var(--lime);color:#1A1033}
 .bar .sd{padding:0 18px;border-radius:99px;background:var(--pri);color:#fff;font-weight:800;border:2px solid var(--line)}
 .bar button:disabled{opacity:.45}
-.bar button{min-height:50px}
+.bar button{min-height:46px}
+#msg{grid-column:1/-1;grid-row:1;min-height:48px}
+#skip{grid-column:1;grid-row:2}#mic{grid-column:3;grid-row:2}#send{grid-column:4;grid-row:2}
+.bar.rec{display:flex}
 .mic{padding:0 12px;border-radius:99px;border:2px solid var(--line);background:var(--bg);font-size:18px}
 .bar[hidden],.mic[hidden]{display:none!important}
 .rec{align-items:center}.rec i{width:12px;height:12px;border-radius:50%;background:#e5383b;animation:bn 1s infinite;flex:none}
@@ -250,7 +253,7 @@ function send(){const v=$("#msg").value.trim();if(!v||over)return;$("#msg").valu
  if(count>6&&Math.random()<.3){clearTimeout(timer);timer=setTimeout(()=>end("Bot left the chat."),1500)}else reply()}
 function home(){clearTimeout(timer);clearTimeout(waitT);cancelAnimationFrame(raf);tx({t:"leave"});$("#skip").textContent="Skip";show("home")}
 $("#start").onclick=()=>{try{localStorage.setItem("ds_age","1")}catch{}find()};$("#skip").onclick=find;$("#send").onclick=send;$("#leave").onclick=home;$("#cancel").onclick=home;$("#retry").onclick=find;
-function grow(){const m=$("#msg");m.style.height="auto";m.style.height=Math.min(m.scrollHeight,124)+"px"}
+function grow(){const m=$("#msg");m.style.height="auto";m.style.height=Math.min(m.scrollHeight,150)+"px"}
 let lt=0;$("#msg").addEventListener("input",()=>{grow();$("#send").disabled=!$("#msg").value.trim()||over;if(!bot&&Date.now()-lt>2000){lt=Date.now();tx({t:"typing"})}});
 $("#msg").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send()}});
 try{$("#age").checked=localStorage.getItem("ds_age")==="1"}catch{}
